@@ -2,8 +2,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
+import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../lib/supabase';
-import { Activity, FileText, Plus, Pencil, Trash2, X, Clock, Stethoscope, Image as ImageIcon, Paperclip } from 'lucide-react';
+import WorkflowManager from '../../components/WorkflowManager';
+import TreatmentProgressTree from '../../components/TreatmentProgressTree';
+import { Activity, FileText, Plus, Pencil, Trash2, X, Clock, Stethoscope, Image as ImageIcon, Paperclip, ClipboardList } from 'lucide-react';
 
 /**
  * STATUS CONFIG (hiện tại chưa render UI nhưng giữ nguyên để future use)
@@ -31,12 +34,15 @@ const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
 const Treatments = () => {
   const { patientId } = useParams();
+  const { role } = useAuth();
+  const canManageWorkflow = ['admin', 'developers'].includes(role);
 
   // =========================
   // STATE MANAGEMENT
   // =========================
   const [treatments, setTreatments] = useState([]);
   const [services, setServices] = useState([]);
+  const [isWorkflowModalOpen, setIsWorkflowModalOpen] = useState(false);
 
   const [editingId, setEditingId] = useState(null);
   const [formData, setFormData] = useState(INITIAL_FORM);
@@ -136,7 +142,12 @@ const Treatments = () => {
    * Lấy danh sách services
    */
   const fetchServices = useCallback(async () => {
-    const { data } = await supabase.from('services').select('*');
+    const { data, error } = await supabase.from('services').select('*').order('name', { ascending: true });
+    if (error) {
+      console.error('fetchServices error:', error);
+      window.alert('Không thể tải danh sách dịch vụ.');
+      return;
+    }
     setServices(data || []);
   }, []);
 
@@ -144,7 +155,7 @@ const Treatments = () => {
    * Lấy danh sách treatments theo patientId
    */
   const fetchTreatments = useCallback(async () => {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('treatments')
       .select(`
         *,
@@ -157,13 +168,43 @@ const Treatments = () => {
           file_type,
           file_size,
           uploaded_at
+        ),
+        treatment_progress_steps (
+          id, source_step_id, parent_progress_step_id, step_name, step_order, planned_date, actual_date, status, note
         )
       `)
       .eq('customer_id', patientId)
       .order('treatment_date', { ascending: false });
 
+    if (error) {
+      console.error('fetchTreatments error:', error);
+      window.alert('Không thể tải danh sách phiếu điều trị.');
+      return;
+    }
+    (data || []).forEach((treatment) => {
+      treatment.treatment_progress_steps = (treatment.treatment_progress_steps || []).sort((a, b) => a.step_order - b.step_order);
+    });
     setTreatments(data || []);
   }, [patientId]);
+
+  const openWorkflowManager = () => setIsWorkflowModalOpen(true);
+
+  const updateProgressStep = async (step, patch) => {
+    const nextPatch = { ...patch, updated_at: new Date().toISOString() };
+    if (patch.status === 'completed' && !step.actual_date) {
+      nextPatch.actual_date = new Date().toISOString().slice(0, 10);
+    }
+    const { error } = await supabase
+      .from('treatment_progress_steps')
+      .update(nextPatch)
+      .eq('id', step.id);
+    if (error) {
+      console.error('updateProgressStep error:', error);
+      window.alert(error.message || 'Không thể cập nhật tiến độ.');
+      return;
+    }
+    await fetchTreatments();
+  };
 
   // Load data khi mount
   useEffect(() => {
@@ -354,6 +395,12 @@ const Treatments = () => {
       // UPDATE FLOW
       // =========================
       if (editingId) {
+        const currentTreatment = treatments.find((item) => item.id === editingId);
+        if (currentTreatment && String(currentTreatment.service_id) !== String(formData.service_id)) {
+          const confirmed = window.confirm('Đổi dịch vụ sẽ thay thế toàn bộ các bước tiến độ hiện tại bằng quy trình của dịch vụ mới. Bạn có muốn tiếp tục?');
+          if (!confirmed) return;
+        }
+
         const { error: updateError } = await supabase
           .from('treatments')
           .update({
@@ -455,6 +502,17 @@ const Treatments = () => {
             </div>
           </div>
 
+          <div className="flex flex-wrap items-center gap-2">
+          {canManageWorkflow && (
+            <button
+              type="button"
+              onClick={openWorkflowManager}
+              className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50"
+            >
+              <ClipboardList className="h-4 w-4" />
+              Cấu hình quy trình
+            </button>
+          )}
           <button
             type="button"
             onClick={handleAddNew}
@@ -463,6 +521,7 @@ const Treatments = () => {
             <Plus className="h-4 w-4" />
             Thêm phiếu điều trị
           </button>
+          </div>
         </div>
 
         {/* LIST */}
@@ -523,6 +582,21 @@ const Treatments = () => {
                         </p>
                       )}
 
+                      {(!t.treatment_progress_steps || t.treatment_progress_steps.length === 0) && (
+                        <div className="mt-3 rounded-lg border border-dashed border-slate-200 px-3 py-3 text-xs text-slate-500">
+                          Dịch vụ này chưa có quy trình điều trị.
+                          {canManageWorkflow && <button type="button" onClick={openWorkflowManager} className="ml-1 font-semibold text-primary underline underline-offset-2">Cấu hình quy trình</button>}
+                        </div>
+                      )}
+
+                      {t.treatment_progress_steps?.length > 0 && (
+                        <TreatmentProgressTree
+                          steps={t.treatment_progress_steps}
+                          onUpdate={updateProgressStep}
+                        />
+                      )}
+
+
                       {t.treatment_files?.length > 0 && (
                         <div className="mt-3">
                           <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-slate-500">
@@ -581,6 +655,16 @@ const Treatments = () => {
             </ul>
           )}
         </div>
+
+        <WorkflowManager
+          open={isWorkflowModalOpen}
+          services={services}
+          supabase={supabase}
+          onClose={() => setIsWorkflowModalOpen(false)}
+          onChanged={async () => {
+            await fetchTreatments();
+          }}
+        />
 
         {/* MODAL */}
         {isModalOpen && (

@@ -249,9 +249,43 @@ async function searchTreatments(input = {}) {
             );
         }
 
-        const treatments = treatmentRows.map((row) =>
-            normalizeTreatment(row, customerMap, serviceMap)
-        );
+        let progressByTreatment = new Map();
+
+        if (treatmentRows.length > 0) {
+            const treatmentIds = treatmentRows.map((row) => row.id);
+            const { data: progressRows, error: progressError } = await supabase
+                .from("treatment_progress_steps")
+                .select("id, treatment_id, source_step_id, parent_progress_step_id, step_name, step_order, planned_date, actual_date, status, note")
+                .in("treatment_id", treatmentIds)
+                .order("step_order", { ascending: true });
+
+            if (progressError) {
+                throw progressError;
+            }
+
+            progressByTreatment = new Map();
+            (progressRows || []).forEach((step) => {
+                if (!progressByTreatment.has(step.treatment_id)) {
+                    progressByTreatment.set(step.treatment_id, []);
+                }
+                progressByTreatment.get(step.treatment_id).push({
+                    id: step.id,
+                    source_step_id: step.source_step_id || null,
+                    parent_progress_step_id: step.parent_progress_step_id || null,
+                    step_name: step.step_name || "",
+                    step_order: Number(step.step_order || 0),
+                    planned_date: step.planned_date || null,
+                    actual_date: step.actual_date || null,
+                    status: step.status || "pending",
+                    note: step.note || "",
+                });
+            });
+        }
+
+        const treatments = treatmentRows.map((row) => ({
+            ...normalizeTreatment(row, customerMap, serviceMap),
+            progress_steps: progressByTreatment.get(row.id) || [],
+        }));
 
         return {
             success: true,
@@ -306,7 +340,18 @@ const treatmentSearchTool = {
         properties: {
             success: { type: "boolean" },
             count: { type: "number" },
-            treatments: { type: "array" },
+            treatments: {
+                type: "array",
+                items: {
+                    type: "object",
+                    properties: {
+                        id: { type: "string" },
+                        customer_name: { type: "string" },
+                        service_name: { type: "string" },
+                        progress_steps: { type: "array" },
+                    },
+                },
+            },
         },
     },
     execute: searchTreatments,

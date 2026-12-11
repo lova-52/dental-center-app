@@ -14,6 +14,7 @@ import {
 
 import AdminLayout from '../../components/AdminLayout';
 import { supabase } from '../../lib/supabase';
+import TreatmentProgressSummary from '../../components/TreatmentProgressSummary';
 
 import {
   Users,
@@ -864,6 +865,35 @@ const Customers = () => {
 
 
     const customerTelesales = await fetchCustomerTelesales();
+    const customerIds = (data || []).map((customer) => customer.id);
+    let treatmentProgressByCustomer = {};
+
+    if (customerIds.length) {
+      const { data: treatmentRows, error: treatmentProgressError } = await supabase
+        .from('treatments')
+        .select('id, customer_id, services(name), treatment_progress_steps(id, parent_progress_step_id, status, step_order)')
+        .in('customer_id', customerIds)
+        .order('treatment_date', { ascending: false });
+
+      if (treatmentProgressError) {
+        console.error('fetch patient treatment progress error:', treatmentProgressError);
+      } else {
+        treatmentProgressByCustomer = (treatmentRows || []).reduce((acc, treatment) => {
+          if (!acc[treatment.customer_id]) acc[treatment.customer_id] = [];
+          acc[treatment.customer_id].push(treatment);
+          return acc;
+        }, {});
+
+        Object.values(treatmentProgressByCustomer).forEach((rows) => {
+          const serviceCounts = {};
+          rows.forEach((row) => {
+            const serviceName = row.services?.name || 'Phiếu điều trị';
+            serviceCounts[serviceName] = (serviceCounts[serviceName] || 0) + 1;
+            row._serviceOccurrence = serviceCounts[serviceName];
+          });
+        });
+      }
+    }
 
     const mapped =
       await Promise.all(
@@ -874,6 +904,7 @@ const Customers = () => {
               status: normalizeStatus(c.status),
               telesales: customerTelesales[c.id] || [],
               telesale_ids: (customerTelesales[c.id] || []).map((t) => t.id),
+              treatment_progress: treatmentProgressByCustomer[c.id] || [],
             };
 
 
@@ -2583,6 +2614,8 @@ const Customers = () => {
                                 }
                               </p>
 
+                              <TreatmentProgressSummary treatments={customer.treatment_progress} />
+
 
                               <div className="
                                 mt-1
@@ -3197,6 +3230,8 @@ const Customers = () => {
                                   customer.full_name
                                 }
                               </p>
+
+                              <TreatmentProgressSummary treatments={customer.treatment_progress} />
 
 
                               {/* Phone */}
