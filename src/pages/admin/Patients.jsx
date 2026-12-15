@@ -867,6 +867,7 @@ const Customers = () => {
     const customerTelesales = await fetchCustomerTelesales();
     const customerIds = (data || []).map((customer) => customer.id);
     let treatmentProgressByCustomer = {};
+    let treatmentProgressErrorMessage = null;
 
     if (customerIds.length) {
       const { data: treatmentRows, error: treatmentProgressError } = await supabase
@@ -876,6 +877,7 @@ const Customers = () => {
         .order('treatment_date', { ascending: false });
 
       if (treatmentProgressError) {
+        treatmentProgressErrorMessage = treatmentProgressError.message || 'Không thể tải tiến độ điều trị.';
         console.error('fetch patient treatment progress error:', treatmentProgressError);
       } else {
         treatmentProgressByCustomer = (treatmentRows || []).reduce((acc, treatment) => {
@@ -905,6 +907,7 @@ const Customers = () => {
               telesales: customerTelesales[c.id] || [],
               telesale_ids: (customerTelesales[c.id] || []).map((t) => t.id),
               treatment_progress: treatmentProgressByCustomer[c.id] || [],
+              treatment_progress_error: treatmentProgressErrorMessage,
             };
 
 
@@ -2008,8 +2011,7 @@ const Customers = () => {
               <p className="
                 page-header-subtitle
               ">
-                Giao diện hiện đại, lọc nhanh,
-                thao tác gọn và dễ dùng hơn.
+                Theo dõi hồ sơ, trạng thái và tiến độ điều trị của từng bệnh nhân.
               </p>
 
             </div>
@@ -2614,7 +2616,7 @@ const Customers = () => {
                                 }
                               </p>
 
-                              <TreatmentProgressSummary treatments={customer.treatment_progress} />
+                              <TreatmentProgressSummary treatments={customer.treatment_progress} error={customer.treatment_progress_error} />
 
 
                               <div className="
@@ -3231,7 +3233,7 @@ const Customers = () => {
                                 }
                               </p>
 
-                              <TreatmentProgressSummary treatments={customer.treatment_progress} />
+                              <TreatmentProgressSummary treatments={customer.treatment_progress} error={customer.treatment_progress_error} />
 
 
                               {/* Phone */}

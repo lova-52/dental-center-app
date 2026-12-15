@@ -541,26 +541,63 @@ const CalendarView = () => {
   |--------------------------------------------------------------------------
   */
 
-  const tileClassName = ({
-    date,
-    view,
-  }) => {
-    if (view === 'month') {
-      const hasAppointment =
-        appointments.some(
-          (appt) =>
-            new Date(
-              appt.appointment_time
-            ).toDateString() ===
-            date.toDateString()
-        );
+  const getAppointmentsForCalendarDate = (date) =>
+    appointments
+      .filter(
+        (appt) =>
+          new Date(appt.appointment_time).toDateString() ===
+          date.toDateString()
+      )
+      .sort(
+        (a, b) =>
+          new Date(a.appointment_time) -
+          new Date(b.appointment_time)
+      );
 
-      if (hasAppointment) {
-        return 'has-appointment';
-      }
-    }
+  const tileClassName = ({ date, view }) => {
+    if (view !== 'month') return null;
 
-    return null;
+    return getAppointmentsForCalendarDate(date).length
+      ? 'has-appointment'
+      : null;
+  };
+
+  // Mỗi lịch chiếm một phần bằng nhau của ô ngày, theo thứ tự thời gian.
+  const tileContent = ({ date, view }) => {
+    if (view !== 'month') return null;
+
+    const dayAppointments =
+      getAppointmentsForCalendarDate(date);
+
+    if (!dayAppointments.length) return null;
+
+    const segmentWidth = 100 / dayAppointments.length;
+    const gradientStops = dayAppointments
+      .map((appt, index) => {
+        const start = index * segmentWidth;
+        const end = (index + 1) * segmentWidth;
+        const color = appt.status === 'cancelled'
+          ? 'rgba(15, 23, 42, 0.78)'
+          : 'rgba(2, 88, 153, 0.22)';
+
+        return `${color} ${start}% ${end}%`;
+      })
+      .join(', ');
+
+    const cancelledCount = dayAppointments.filter(
+      (appt) => appt.status === 'cancelled'
+    ).length;
+
+    return (
+      <span
+        className="calendar-day-status"
+        aria-hidden="true"
+        title={`${dayAppointments.length} lịch hẹn, ${cancelledCount} lịch đã hủy`}
+        style={{
+          background: `linear-gradient(to right, ${gradientStops})`,
+        }}
+      />
+    );
   };
 
   /*
@@ -780,6 +817,43 @@ const CalendarView = () => {
 
           <div className="calendar-system overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-sm">
 
+            <style>{`
+              .calendar-system .react-calendar__tile {
+                position: relative;
+                isolation: isolate;
+                overflow: hidden;
+              }
+              .calendar-system .react-calendar__tile > abbr {
+                position: relative;
+                z-index: 1;
+              }
+              .calendar-system .calendar-day-status {
+                position: absolute;
+                inset: 3px;
+                z-index: 0;
+                border-radius: 7px;
+                pointer-events: none;
+              }
+              .calendar-system .react-calendar__tile--active .calendar-day-status {
+                inset: 2px;
+                border: 1px solid rgba(2, 88, 153, 0.42);
+              }
+              .calendar-system .react-calendar__tile:focus-visible {
+                outline: 2px solid #025899;
+                outline-offset: -2px;
+              }
+              @media (max-width: 640px) {
+                .calendar-system .react-calendar__tile {
+                  min-height: 42px;
+                  padding: 0.55em 0.15em;
+                }
+                .calendar-system .calendar-day-status {
+                  inset: 2px;
+                  border-radius: 5px;
+                }
+              }
+            `}</style>
+
             <div className="border-b border-slate-200/80 bg-slate-50 px-4 py-3">
 
               <span className="text-xs font-medium uppercase tracking-wider text-slate-500">
@@ -796,9 +870,8 @@ const CalendarView = () => {
                 locale="vi-VN"
                 next2Label={null}
                 prev2Label={null}
-                tileClassName={
-                  tileClassName
-                }
+                tileClassName={tileClassName}
+                tileContent={tileContent}
                 className="w-full border-0 bg-transparent"
               />
 
@@ -890,11 +963,16 @@ const CalendarView = () => {
                               appt.id
                             )
                           }
-                          className={`group cursor-pointer rounded-lg border bg-slate-50/50 p-3 transition-all duration-300 hover:border-slate-200 hover:bg-slate-50 ${
-                            expandedAppointment ===
-                            appt.id
-                              ? 'border-blue-300 shadow-md'
-                              : 'border-slate-100'
+                          className={`group cursor-pointer rounded-lg border p-3 transition-colors duration-200 ${
+                            appt.status === 'cancelled'
+                              ? 'border-slate-400 bg-slate-200/90 hover:bg-slate-200'
+                              : 'border-slate-100 bg-slate-50/50 hover:border-slate-200 hover:bg-slate-50'
+                          } ${
+                            expandedAppointment === appt.id
+                              ? appt.status === 'cancelled'
+                                ? 'border-slate-500 ring-1 ring-slate-400'
+                                : 'border-blue-300 shadow-sm'
+                              : ''
                           }`}
                         >
 
@@ -1202,7 +1280,7 @@ const CalendarView = () => {
 
                             {/* ACTIONS */}
 
-                            <div className="flex shrink-0 gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+                            <div className="flex shrink-0 gap-1 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
 
                               <button
                                 type="button"
